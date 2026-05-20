@@ -32,10 +32,14 @@ export function Timeline() {
   const selectClips   = useEditorStore((s) => s.selectClips);
   const addClip       = useEditorStore((s) => s.addClip);
   const updateClip    = useEditorStore((s) => s.updateClip);
-  const removeClip    = useEditorStore((s) => s.removeClip);
   const splitClip     = useEditorStore((s) => s.splitClip);
   const setZoom       = useEditorStore((s) => s.setZoom);
   const addTrack      = useEditorStore((s) => s.addTrack);
+  const toggleMute    = useEditorStore((s) => s.toggleMute);
+  const undo          = useEditorStore((s) => s.undo);
+  const redo          = useEditorStore((s) => s.redo);
+  const canUndo       = useEditorStore((s) => s.canUndo());
+  const canRedo       = useEditorStore((s) => s.canRedo());
 
   const scrollRef  = useRef<HTMLDivElement>(null);
   const tracksRef  = useRef<HTMLDivElement>(null);
@@ -127,19 +131,21 @@ export function Timeline() {
     window.addEventListener('mouseup',   onUp);
   }, [pps, duration, updateClip]);
 
-  // ── Keyboard shortcuts ────────────────────────────────────────────────────
+  // Sync scroll between labels and tracks
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        const ids = useEditorStore.getState().selectedClipIds;
-        ids.forEach((id) => removeClip(id));
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+    
+    const handleScroll = () => {
+      const labelsEl = scrollEl.querySelector('.' + styles.labels);
+      if (labelsEl) {
+        labelsEl.scrollLeft = scrollEl.scrollLeft;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === '=') { e.preventDefault(); setZoom(zoom * 2); }
-      if ((e.metaKey || e.ctrlKey) && e.key === '-') { e.preventDefault(); setZoom(zoom / 2); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoom, removeClip, setZoom]);
+    
+    scrollEl.addEventListener('scroll', handleScroll);
+    return () => scrollEl.removeEventListener('scroll', handleScroll);
+  }, []);
 
   return (
     <div className={styles.timeline}>
@@ -147,6 +153,26 @@ export function Timeline() {
       <div className={styles.topBar}>
         <span className="ti ti-timeline" aria-hidden="true" style={{ fontSize: 13, color: '#475569' }} />
         <span className={styles.topLabel}>Timeline</span>
+        <div className={styles.historyGroup}>
+          <button 
+            onClick={undo} 
+            className={styles.zoomBtn} 
+            title={`Undo (Ctrl+Z)${!canUndo ? ' (nothing to undo)' : ''}`}
+            disabled={!canUndo}
+            style={{ opacity: canUndo ? 1 : 0.5, cursor: canUndo ? 'pointer' : 'not-allowed' }}
+          >
+            ↶
+          </button>
+          <button 
+            onClick={redo} 
+            className={styles.zoomBtn} 
+            title={`Redo (Ctrl+Y)${!canRedo ? ' (nothing to redo)' : ''}`}
+            disabled={!canRedo}
+            style={{ opacity: canRedo ? 1 : 0.5, cursor: canRedo ? 'pointer' : 'not-allowed' }}
+          >
+            ↷
+          </button>
+        </div>
         <div className={styles.zoomGroup}>
           <button onClick={() => setZoom(zoom / 2)} className={styles.zoomBtn} title="Zoom out">−</button>
           <span className={styles.zoomLevel}>{zoom < 1 ? `1/${Math.round(1/zoom)}` : `${zoom}×`}</span>
@@ -171,6 +197,15 @@ export function Timeline() {
                 style={{ fontSize: 13, color: '#475569' }}
               />
               <span className={styles.trackName}>{track.label}</span>
+              {track.type === 'audio' && (
+                <button
+                  className={`${styles.muteBtn} ${track.muted ? styles.muted : ''}`}
+                  onClick={(e) => { e.stopPropagation(); toggleMute(track.id); }}
+                  title={track.muted ? 'Unmute' : 'Mute'}
+                >
+                  M
+                </button>
+              )}
             </div>
           ))}
           <div
@@ -219,7 +254,7 @@ export function Timeline() {
             {tracks.map((track, ti) => (
               <div
                 key={track.id}
-                className={styles.track}
+                className={`${styles.track} ${track.muted ? styles.trackMuted : ''}`}
                 style={{ width: timelineWidth }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => handleDrop(e, ti)}
@@ -247,6 +282,7 @@ export function Timeline() {
                           selectClips([clip.id]);
                           startDragMove(e, clip, ti);
                         }}
+                        onDoubleClick={() => selectClips([clip.id])}
                       >
                         {asset?.thumbnailUrl && type === 'video' && (
                           <img

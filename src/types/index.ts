@@ -6,8 +6,8 @@ export interface MediaAsset {
   id: string;
   name: string;
   type: ClipType;
-  file: File;
-  url: string;           // object URL
+  file?: File;  // Optional - will be undefined after serialization
+  url: string;           // object URL or data URL
   duration: number;      // seconds (0 for images)
   thumbnailUrl?: string; // generated thumbnail
   width?: number;
@@ -24,6 +24,7 @@ export interface ClipEffect {
   scale: Keyframe[];
   x: Keyframe[];
   y: Keyframe[];
+  volume?: Keyframe[];  // For audio clips
 }
 
 export interface Transition {
@@ -58,6 +59,7 @@ export interface Track {
   muted: boolean;
   locked: boolean;
   height: number;
+  solo?: boolean;  // Solo mode for audio tracks
 }
 
 export interface ProjectSettings {
@@ -65,6 +67,7 @@ export interface ProjectSettings {
   height: number;
   fps: number;
   duration: number; // total timeline duration (seconds)
+  aspectRatio: string; // e.g., "16:9", "9:16", "1:1"
 }
 
 export type Tool = 'select' | 'cut' | 'text';
@@ -80,6 +83,7 @@ export interface EditorState {
   // playback
   currentTime: number;
   playing: boolean;
+  volume: number;  // Master volume 0-1
 
   // selection
   selectedClipIds: string[];
@@ -88,4 +92,17 @@ export interface EditorState {
   // timeline view
   zoom: number;          // px per second multiplier (base = 40)
   scrollLeft: number;
+
+  // history for undo/redo
+  history: EditorStateSnapshot[];
+  historyIndex: number;
+  isRecordingHistory: boolean;  // Prevent recording during undo/redo
+}
+
+export interface EditorStateSnapshot {
+  clips: Clip[];
+  tracks: Track[];
+  assets: MediaAsset[];
+  transitions: Transition[];
+  settings: ProjectSettings;
 }

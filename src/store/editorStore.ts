@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import type {
-  EditorState, Clip, Track, MediaAsset, Transition, Tool, ProjectSettings,
+  EditorState, Clip, Track, MediaAsset, Transition, Tool, ProjectSettings, EditorStateSnapshot,
 } from '../types';
 
 const DEFAULT_TRACKS: Track[] = [
@@ -18,23 +18,44 @@ const DEFAULT_EFFECTS = () => ({
   scale:   [{ time: 0, value: 1 }],
   x:       [{ time: 0, value: 0 }],
   y:       [{ time: 0, value: 0 }],
+  volume:  [{ time: 0, value: 1 }],
+});
+
+// Create a snapshot of the current state for history
+const createSnapshot = (state: EditorState): EditorStateSnapshot => ({
+  clips: JSON.parse(JSON.stringify(state.clips)),
+  tracks: JSON.parse(JSON.stringify(state.tracks)),
+  assets: state.assets.map(a => ({ ...a, file: undefined })), // Don't serialize File objects
+  transitions: JSON.parse(JSON.stringify(state.transitions)),
+  settings: { ...state.settings },
 });
 
 interface Actions {
+  // History management
+  saveHistory: () => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+
   // assets
   addAsset: (asset: MediaAsset) => void;
   removeAsset: (id: string) => void;
+  clearAssets: () => void;
 
   // clips
   addClip: (clip: Omit<Clip, 'id' | 'effects'>) => void;
   updateClip: (id: string, patch: Partial<Clip>) => void;
   removeClip: (id: string) => void;
   splitClip: (id: string, atTime: number) => void;
+  duplicateClip: (id: string) => void;
 
   // tracks
   addTrack: (track: Omit<Track, 'id'>) => void;
   updateTrack: (id: string, patch: Partial<Track>) => void;
   removeTrack: (id: string) => void;
+  toggleMute: (id: string) => void;
+  toggleSolo: (id: string) => void;
 
   // transitions
   addTransition: (t: Omit<Transition, 'id'>) => void;
@@ -43,6 +64,8 @@ interface Actions {
   // playback
   setCurrentTime: (t: number) => void;
   setPlaying: (v: boolean) => void;
+  setVolume: (v: number) => void;
+  togglePlay: () => void;
 
   // selection / tool
   selectClips: (ids: string[]) => void;
@@ -56,49 +79,139 @@ interface Actions {
   // project
   setProjectName: (name: string) => void;
   updateSettings: (patch: Partial<ProjectSettings>) => void;
+  newProject: () => void;
+  exportProject: () => string;  // Export as JSON string
 }
 
 let _clipId = 1;
 
+const MAX_HISTORY = 50;
 
 export const useEditorStore = create<EditorState & Actions>()(
   subscribeWithSelector((set, get) => ({
     projectName: 'Untitled Project',
-    settings: { width: 1920, height: 1080, fps: 30, duration: 60 },
+    settings: { 
+      width: 1920, 
+      height: 1080, 
+      fps: 30, 
+      duration: 60,
+      aspectRatio: '16:9'
+    },
     tracks: DEFAULT_TRACKS,
     clips: [],
     assets: [],
     transitions: [],
     currentTime: 0,
     playing: false,
+    volume: 1,
     selectedClipIds: [],
     selectedTool: 'select',
     zoom: 1,
     scrollLeft: 0,
+    history: [],
+    historyIndex: -1,
+    isRecordingHistory: true,
+
+    // ── History Management ──────────────────────────────────────────────────
+    saveHistory: () => {
+      const state = get();
+      if (!state.isRecordingHistory) return;
+      
+      const snapshot = createSnapshot(state);
+      const newHistory = state.history.slice(0, state.historyIndex + 1);
+      newHistory.push(snapshot);
+      
+      if (newHistory.length > MAX_HISTORY) {
+        newHistory.shift();
+      }
+      
+      set({
+        history: newHistory,
+        historyIndex: newHistory.length - 1,
+      });
+    },
+
+    undo: () => {
+      const state = get();
+      if (state.historyIndex < 0) return;
+      
+      set({ isRecordingHistory: false });
+      
+      const snapshot = state.history[state.historyIndex];
+      set({
+        clips: snapshot.clips,
+        tracks: snapshot.tracks,
+        assets: snapshot.assets,
+        transitions: snapshot.transitions,
+        settings: snapshot.settings,
+        historyIndex: state.historyIndex - 1,
+        isRecordingHistory: true,
+      });
+    },
+
+    redo: () => {
+      const state = get();
+      if (state.historyIndex >= state.history.length - 1) return;
+      
+      set({ isRecordingHistory: false });
+      
+      const snapshot = state.history[state.historyIndex + 1];
+      set({
+        clips: snapshot.clips,
+        tracks: snapshot.tracks,
+        assets: snapshot.assets,
+        transitions: snapshot.transitions,
+        settings: snapshot.settings,
+        historyIndex: state.historyIndex + 1,
+        isRecordingHistory: true,
+      });
+    },
+
+    canUndo: () => get().historyIndex >= 0,
+    canRedo: () => get().historyIndex < get().history.length - 1,
 
     // ── Assets ──────────────────────────────────────────────────────────────
-    addAsset: (asset) => set((s) => ({ assets: [...s.assets, asset] })),
-    removeAsset: (id) => set((s) => ({
-      assets: s.assets.filter((a) => a.id !== id),
-      clips:  s.clips.filter((c) => c.assetId !== id),
-    })),
+    addAsset: (asset) => {
+      get().saveHistory();
+      set((s) => ({ assets: [...s.assets, asset] }));
+    },
+    
+    removeAsset: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        assets: s.assets.filter((a) => a.id !== id),
+        clips:  s.clips.filter((c) => c.assetId !== id),
+      }));
+    },
+
+    clearAssets: () => {
+      get().saveHistory();
+      set({ assets: [] });
+    },
 
     // ── Clips ───────────────────────────────────────────────────────────────
     addClip: (clipData) => {
+      get().saveHistory();
       const id = `clip_${_clipId++}`;
       set((s) => ({
         clips: [...s.clips, { ...clipData, id, effects: DEFAULT_EFFECTS() }],
       }));
     },
 
-    updateClip: (id, patch) => set((s) => ({
-      clips: s.clips.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    })),
+    updateClip: (id, patch) => {
+      get().saveHistory();
+      set((s) => ({
+        clips: s.clips.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      }));
+    },
 
-    removeClip: (id) => set((s) => ({
-      clips: s.clips.filter((c) => c.id !== id),
-      selectedClipIds: s.selectedClipIds.filter((x) => x !== id),
-    })),
+    removeClip: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        clips: s.clips.filter((c) => c.id !== id),
+        selectedClipIds: s.selectedClipIds.filter((x) => x !== id),
+      }));
+    },
 
     splitClip: (id, atTime) => {
       const { clips } = get();
@@ -106,6 +219,8 @@ export const useEditorStore = create<EditorState & Actions>()(
       if (!clip) return;
       const splitOffset = atTime - clip.start;
       if (splitOffset <= 0 || splitOffset >= clip.duration) return;
+      
+      get().saveHistory();
       const newId = `clip_${_clipId++}`;
       set((s) => ({
         clips: s.clips.flatMap((c) => {
@@ -124,34 +239,85 @@ export const useEditorStore = create<EditorState & Actions>()(
       }));
     },
 
+    duplicateClip: (id) => {
+      const { clips } = get();
+      const clip = clips.find((c) => c.id === id);
+      if (!clip) return;
+      
+      get().saveHistory();
+      const newId = `clip_${_clipId++}`;
+      set((s) => ({
+        clips: [...s.clips, { 
+          ...clip, 
+          id: newId, 
+          start: clip.start + 1,
+          effects: DEFAULT_EFFECTS() 
+        }],
+      }));
+    },
+
     // ── Tracks ──────────────────────────────────────────────────────────────
     addTrack: (trackData) => {
+      get().saveHistory();
       const id = `track_${Date.now()}`;
       set((s) => ({ tracks: [...s.tracks, { ...trackData, id }] }));
     },
-    updateTrack: (id, patch) => set((s) => ({
-      tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    })),
-    removeTrack: (id) => set((s) => ({
-      tracks: s.tracks.filter((t) => t.id !== id),
-      clips:  s.clips.filter((c) => {
-        const idx = s.tracks.findIndex((t) => t.id === id);
-        return c.trackIndex !== idx;
-      }),
-    })),
+    
+    updateTrack: (id, patch) => {
+      get().saveHistory();
+      set((s) => ({
+        tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      }));
+    },
+    
+    removeTrack: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        tracks: s.tracks.filter((t) => t.id !== id),
+        clips:  s.clips.filter((c) => {
+          const idx = s.tracks.findIndex((t) => t.id === id);
+          return c.trackIndex !== idx;
+        }),
+      }));
+    },
+
+    toggleMute: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        tracks: s.tracks.map((t) => 
+          t.id === id ? { ...t, muted: !t.muted } : t
+        ),
+      }));
+    },
+
+    toggleSolo: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        tracks: s.tracks.map((t) => 
+          t.id === id ? { ...t, solo: !t.solo } : t
+        ),
+      }));
+    },
 
     // ── Transitions ─────────────────────────────────────────────────────────
     addTransition: (tData) => {
+      get().saveHistory();
       const id = `trans_${Date.now()}`;
       set((s) => ({ transitions: [...s.transitions, { ...tData, id }] }));
     },
-    removeTransition: (id) => set((s) => ({
-      transitions: s.transitions.filter((t) => t.id !== id),
-    })),
+    
+    removeTransition: (id) => {
+      get().saveHistory();
+      set((s) => ({
+        transitions: s.transitions.filter((t) => t.id !== id),
+      }));
+    },
 
     // ── Playback ────────────────────────────────────────────────────────────
     setCurrentTime: (t) => set({ currentTime: Math.max(0, t) }),
     setPlaying: (v) => set({ playing: v }),
+    setVolume: (v) => set({ volume: Math.max(0, Math.min(1, v)) }),
+    togglePlay: () => set((s) => ({ playing: !s.playing })),
 
     // ── Selection / Tool ────────────────────────────────────────────────────
     selectClips: (ids) => set({ selectedClipIds: ids }),
@@ -168,6 +334,48 @@ export const useEditorStore = create<EditorState & Actions>()(
 
     // ── Project ─────────────────────────────────────────────────────────────
     setProjectName: (name) => set({ projectName: name }),
-    updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+    
+    updateSettings: (patch) => {
+      get().saveHistory();
+      set((s) => ({ settings: { ...s.settings, ...patch } }));
+    },
+
+    newProject: () => {
+      get().saveHistory();
+      set({
+        projectName: 'Untitled Project',
+        clips: [],
+        assets: [],
+        transitions: [],
+        currentTime: 0,
+        playing: false,
+        selectedClipIds: [],
+        history: [],
+        historyIndex: -1,
+      });
+    },
+
+    exportProject: () => {
+      const state = get();
+      const exportData = {
+        projectName: state.projectName,
+        settings: state.settings,
+        clips: state.clips,
+        tracks: state.tracks,
+        transitions: state.transitions,
+        assets: state.assets.map(a => ({
+          id: a.id,
+          name: a.name,
+          type: a.type,
+          url: a.url,
+          duration: a.duration,
+          thumbnailUrl: a.thumbnailUrl,
+          width: a.width,
+          height: a.height,
+        })),
+        exportedAt: new Date().toISOString(),
+      };
+      return JSON.stringify(exportData, null, 2);
+    },
   }))
 );

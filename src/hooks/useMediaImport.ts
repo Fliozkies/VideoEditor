@@ -26,6 +26,9 @@ const ACCEPTED_MIME: Record<string, ClipType> = {
 
 let _nextAssetId = 1;
 
+// Cache for object URLs to prevent leaks
+const urlCache = new Map<string, string>();
+
 export function useMediaImport() {
   const addAsset = useEditorStore((s) => s.addAsset);
 
@@ -33,7 +36,16 @@ export function useMediaImport() {
     const list = Array.from(files);
     for (const file of list) {
       const type: ClipType = ACCEPTED_MIME[file.type] ?? 'video';
-      const url = URL.createObjectURL(file);
+      
+      // Check if we already have a URL for this file
+      const fileKey = `${file.name}-${file.size}-${file.lastModified}`;
+      let url = urlCache.get(fileKey);
+      
+      if (!url) {
+        url = URL.createObjectURL(file);
+        urlCache.set(fileKey, url);
+      }
+      
       let duration = 3;
       let thumbnailUrl: string | undefined;
       let width: number | undefined;
@@ -63,7 +75,7 @@ export function useMediaImport() {
         id: `asset_${_nextAssetId++}`,
         name: file.name,
         type,
-        file,
+        file,  // Keep reference for potential re-export
         url,
         duration,
         thumbnailUrl,
@@ -74,5 +86,16 @@ export function useMediaImport() {
     }
   }, [addAsset]);
 
-  return { importFiles };
+  const clearUrlCache = useCallback(() => {
+    urlCache.forEach((url) => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // URL may already be revoked
+      }
+    });
+    urlCache.clear();
+  }, []);
+
+  return { importFiles, clearUrlCache };
 }
