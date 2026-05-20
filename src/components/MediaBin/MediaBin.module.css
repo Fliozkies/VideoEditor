@@ -1,0 +1,139 @@
+.bin {
+  width: 180px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0e0e12;
+  border-right: 1px solid #2a2a2e;
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  border-bottom: 1px solid #2a2a2e;
+  flex-shrink: 0;
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a2e transparent;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 120px;
+  color: #334155;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: grab;
+  border: 1px solid transparent;
+  margin-bottom: 2px;
+  transition: background 0.1s, border-color 0.1s;
+}
+
+.item:hover {
+  background: #1a1a22;
+  border-color: #2a2a2e;
+}
+
+.item:active { cursor: grabbing; }
+
+.thumb {
+  width: 40px;
+  height: 26px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.thumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.audioWave {
+  display: flex;
+  align-items: center;
+  gap: 1.5px;
+  width: 100%;
+  height: 100%;
+  padding: 3px 4px;
+}
+
+.bar {
+  flex: 1;
+  background: #22c55e;
+  border-radius: 1px;
+  opacity: 0.7;
+  min-height: 15%;
+}
+
+.info { min-width: 0; }
+
+.name {
+  font-size: 11px;
+  font-weight: 500;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  font-size: 10px;
+  color: #475569;
+  margin-top: 1px;
+}
+
+.importBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px;
+  padding: 7px;
+  border: 1px dashed #2a2a2e;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.1s, color 0.1s, background 0.1s;
+  flex-shrink: 0;
+}
+
+.importBtn:hover {
+  border-color: #475569;
+  color: #94a3b8;
+  background: #1a1a22;
+}
